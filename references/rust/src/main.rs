@@ -1,3 +1,4 @@
+use itertools::Itertools;
 use std::time::Instant;
 
 fn read_arg_to_string() -> String {
