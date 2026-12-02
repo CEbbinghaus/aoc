@@ -37,11 +37,11 @@ fn solution1(waypoints: &str) -> usize {
 }
 
 fn solution2(waypoints: &str) -> usize {
-    let smallest = waypoints
-        .bytes()
-        .map(|w| distance(0, rank(w)))
-        .min()
-        .unwrap();
+    let bytes = waypoints.as_bytes();
+    let smallest = [b'o', b'y', b'g', b'b', b'v']
+        .iter()
+        .position(|c| bytes.contains(c))
+        .map_or(6, |i| i + 1);
     waypoints.len() * 6 - (6 - smallest)
 }
 
