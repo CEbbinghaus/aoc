@@ -10,11 +10,11 @@ fn read_arg_to_string() -> String {
     contents
 }
 
-fn solution1(lines: &[&str]) -> i32 {
+fn solution1(lines: &[&str]) -> usize {
     69
 }
 
-fn solution2(lines: &[&str]) -> i32 {
+fn solution2(lines: &[&str]) -> usize {
     42
 }
 
@@ -27,4 +27,33 @@ fn main() {
     println!("Solution 1: {} in {:?}", solution1(&lines), start.elapsed());
     let start = Instant::now();
     println!("Solution 2: {} in {:?}", solution2(&lines), start.elapsed());
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn test_solution1() {
+        let lines: Vec<_> = "some\n\
+        input\n\
+        goes\n\
+        here"
+            .lines()
+            .collect();
+
+        assert_eq!(solution1(&lines), 69);
+    }
+
+    #[test]
+    fn test_solution2() {
+        let lines: Vec<_> = "some\n\
+        input\n\
+        goes\n\
+        here"
+            .lines()
+            .collect();
+
+        assert_eq!(solution2(&lines), 42);
+    }
 }
