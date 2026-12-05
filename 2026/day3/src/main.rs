@@ -1,4 +1,4 @@
-use itertools::Itertools;
+use itertools::{Itertools, iproduct};
 use std::time::Instant;
 
 fn read_arg_to_string() -> String {
@@ -10,68 +10,112 @@ fn read_arg_to_string() -> String {
     contents
 }
 
-fn count_squares(grid: &[&[u8]], point: (usize, usize)) -> usize {
-    assert!(grid[point.1][point.0] == b'#');
-
+fn find_square_candidates(grid: &[&[u8]]) -> Vec<(usize, usize)> {
     let height = grid.len();
     let width = grid[0].len();
 
-    let horizontal_point_offsets: Vec<_> = (1..(width - point.0))
-        .into_iter()
-        .filter(|&x| grid[point.1][point.0 + x] == b'#')
-        .collect();
-
-    let vertical_point_offsets: Vec<_> = (1..(height - point.1))
-        .into_iter()
-        .filter(|&y| grid[point.1 + y][point.0] == b'#')
-        .collect();
-
-    let uniques = horizontal_point_offsets
-        .into_iter()
-        .filter(|v| vertical_point_offsets.contains(v))
-        .collect_vec();`
-
-    let mut total = 0;
-
-    for v in uniques {
-        if grid[point.1 + v][point.0 + v] == b'#' {
-            total += 1;
-        }
-    }
-
-    total
-}
-
-fn solution1(lines: &[&str]) -> usize {
-    let lines: Vec<_> = lines.iter().map(|v| v.as_bytes()).collect();
-
-    let height = lines.len();
-    let width = lines[0].len();
-
     let mut candidates: Vec<(usize, usize)> = Vec::new();
 
-    for x in 0..(width - 1) {
-        for y in 0..(height - 1) {
-            if lines[y][x] == b'#' {
+    for y in 0..(height - 1) {
+        for x in 0..(width - 1) {
+            if grid[y][x] == b'#' {
                 candidates.push((x, y));
             }
         }
     }
 
     candidates
+}
+
+fn count_grid_squares(grid: &[&[u8]], point: (usize, usize)) -> usize {
+    let size = grid.len();
+    let max_point = point.0.max(point.1);
+
+    (1..(size - max_point))
         .into_iter()
-        .map(|p| count_squares(&lines, p))
+        .filter(|&v| {
+            grid[point.1][point.0 + v] == b'#'
+                && grid[point.1 + v][point.0] == b'#'
+                && grid[point.1 + v][point.0 + v] == b'#'
+        })
+        .count()
+}
+
+fn count_angled_squares(grid: &[&[u8]], point: (usize, usize)) -> usize {
+    let height = grid.len();
+    let width = grid[0].len();
+
+    let mut total = 0;
+
+    // x  y
+    // +dx +dy - p1
+    // -dy +dx - p2
+    // -dx -dy - p3
+    // +dy -dx - p0
+    for (dx, dy) in iproduct!(1..(width - point.0), 1..(height - point.1)) {
+        let (dx, dy) = (dx as isize, dy as isize);
+        let mut p = (point.0 as isize + dx, point.1 as isize + dy);
+
+        let test_point = |p: (isize, isize)| -> bool {
+            let result = p.0 < 0
+                || p.0 >= width as isize
+                || p.1 < 0
+                || p.1 >= height as isize
+                || grid[p.1 as usize][p.0 as usize] != b'#';
+
+            result
+        };
+
+        // No trees?
+        if test_point(p) {
+            continue;
+        }
+
+        p = (p.0 - dy, p.1 + dx);
+        if test_point(p) {
+            continue;
+        }
+
+        p = (p.0 - dx, p.1 - dy);
+        if test_point(p) {
+            continue;
+        }
+
+        p = (p.0 + dy, p.1 - dx);
+        assert!(p.0 as usize == point.0 && p.1 as usize == point.1);
+
+        total += 1;
+    }
+
+    total
+}
+
+fn solution1(grid: &[&[u8]]) -> usize {
+    assert!(grid.len() == grid[0].len());
+
+    let candidates = find_square_candidates(grid);
+
+    candidates
+        .into_iter()
+        .map(|point| count_grid_squares(grid, point))
         .sum()
 }
 
-fn solution2(lines: &[&str]) -> usize {
-    42
+fn solution2(grid: &[&[u8]]) -> usize {
+    assert!(grid.len() == grid[0].len());
+
+    let candidates = find_square_candidates(grid);
+
+    candidates
+        .into_iter()
+        .map(|point| count_grid_squares(grid, point) + count_angled_squares(grid, point))
+        .sum()
 }
 
 fn main() {
     let contents = read_arg_to_string();
 
-    let lines: Vec<_> = contents.lines().collect();
+    let lines: Vec<_> = contents.lines().map(|v| v.as_bytes()).collect();
 
     let start = Instant::now();
     println!("Solution 1: {} in {:?}", solution1(&lines), start.elapsed());
@@ -106,15 +150,119 @@ mod test {
         .##.#",
     ];
 
-    fn run_input(val: &str) -> usize {
-        let lines: Vec<_> = val.lines().collect();
+    fn run_input_solution1(val: &str) -> usize {
+        let lines: Vec<_> = val.lines().map(|v| v.as_bytes()).collect();
         solution1(&lines)
     }
 
     #[test]
-    fn test_ones() {
+    fn test_ones_solution1() {
         for one in ONES {
-            assert_eq!(run_input(one.trim()), 1)
+            assert_eq!(run_input_solution1(one.trim()), 1);
+        }
+    }
+
+    const TWOES: &[&'static str] = &[
+        "#..#\n\
+        .##.\n\
+        .##.\n\
+        #..#",
+        "#...#\n\
+        .....\n\
+        ..#.#\n\
+        .....\n\
+        #.#.#",
+        "#...#..\n\
+        .......\n\
+        ..#...#\n\
+        .......\n\
+        #...#..\n\
+        .......\n\
+        ..#...#",
+        ".##..\n\
+        .##.#\n\
+        .....\n\
+        #.##.\n\
+        ..##.",
+    ];
+
+    #[test]
+    fn test_twoes() {
+        for two in TWOES {
+            assert_eq!(run_input_solution1(two.trim()), 2);
+        }
+    }
+
+    #[test]
+    fn test_more() {
+        assert_eq!(
+            run_input_solution1(
+                "#.#.#\n\
+                 .....\n\
+                 #.#.#\n\
+                 .....\n\
+                 #.#.#"
+                    .trim()
+            ),
+            5
+        );
+        assert_eq!(
+            run_input_solution1(
+                "
+                #####\n\
+                #####\n\
+                #####\n\
+                #####\n\
+                #####"
+                    .trim()
+            ),
+            30
+        )
+    }
+
+    const ROTATED_ONES: &[&'static str] = &[
+        "
+        #...#\n\
+        .....\n\
+        .....\n\
+        .....\n\
+        #...#",
+        "
+        .#...\n\
+        ....#\n\
+        .....\n\
+        #....\n\
+        ...#.",
+        "
+        ..#..\n\
+        .....\n\
+        #...#\n\
+        .....\n\
+        ..#..",
+        "
+        ....#..\n\
+        .......\n\
+        #......\n\
+        .......\n\
+        ......#\n\
+        .......\n\
+        ..#....",
+    ];
+
+    fn run_input_solution2(val: &str) -> usize {
+        let lines: Vec<_> = val.lines().map(|v| v.as_bytes()).collect();
+        solution2(&lines)
+    }
+
+    #[test]
+    fn test_ones_solution2() {
+        for one in ROTATED_ONES {
+            assert_eq!(
+                run_input_solution2(one.trim()),
+                1,
+                "\nInput:\n{}",
+                one.trim()
+            );
         }
     }
 
