@@ -56,4 +56,11 @@ mod test {
 
         assert_eq!(solution2(&lines), 42);
     }
+
+    // #[test]
+    // fn test_input() {
+    //     let input: Vec<_> = include_str!("../input").lines().collect();
+
+    //     assert!(solution1(&input) < 69420)
+    // }
 }
