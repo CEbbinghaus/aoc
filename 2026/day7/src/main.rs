@@ -2,7 +2,6 @@ use itertools::Itertools;
 use std::{
     collections::BTreeMap,
     ops::{Add, Div, Mul, Neg, Sub},
-    process::Output,
     time::Instant,
 };
 
@@ -150,18 +149,11 @@ impl Fraction {
         }
         a
     }
-
-    fn lcd(a: isize, b: isize) -> isize {
-        if a == 0 || b == 0 {
-            return 0;
-        }
-        (a / Self::gcd(a, b)) * b
-    }
 }
 #[derive(Clone, Copy, Debug)]
 struct Term<'a>(&'a str, Fraction);
 #[derive(Clone, Debug)]
-struct Equation<'a>(Vec<Term<'a>>, Fraction);
+struct Equation<'a>(BTreeMap<&'a str, Term<'a>>, Fraction);
 
 fn parse_sparse_vectors<'a>(lines: &[&'a str]) -> (Vec<Equation<'a>>, Vec<Equation<'a>>) {
     let mut sparse_x = Vec::new();
@@ -179,8 +171,14 @@ fn parse_sparse_vectors<'a>(lines: &[&'a str]) -> (Vec<Equation<'a>>, Vec<Equati
 
                 // X = 5
                 // 1X = 5
-                sparse_x.push(Equation(vec![Term(id, Fraction(1, 1))], Fraction(x, 1)));
-                sparse_y.push(Equation(vec![Term(id, Fraction(1, 1))], Fraction(y, 1)));
+                sparse_x.push(Equation(
+                    BTreeMap::from([(id, Term(id, Fraction(1, 1)))]),
+                    Fraction(x, 1),
+                ));
+                sparse_y.push(Equation(
+                    BTreeMap::from([(id, Term(id, Fraction(1, 1)))]),
+                    Fraction(y, 1),
+                ));
             }
             [offset, "from", id_a] => {
                 let (dx, dy) = offset.split_once(',').unwrap();
@@ -190,11 +188,17 @@ fn parse_sparse_vectors<'a>(lines: &[&'a str]) -> (Vec<Equation<'a>>, Vec<Equati
                 // X - A = 5
                 // 1X + -1A = 5
                 sparse_x.push(Equation(
-                    vec![Term(id, Fraction(1, 1)), Term(id_a, Fraction(-1, 1))],
+                    BTreeMap::from([
+                        (id, Term(id, Fraction(1, 1))),
+                        (id_a, Term(id_a, Fraction(-1, 1))),
+                    ]),
                     Fraction(dx, 1),
                 ));
                 sparse_y.push(Equation(
-                    vec![Term(id, Fraction(1, 1)), Term(id_a, Fraction(-1, 1))],
+                    BTreeMap::from([
+                        (id, Term(id, Fraction(1, 1))),
+                        (id_a, Term(id_a, Fraction(-1, 1))),
+                    ]),
                     Fraction(dy, 1),
                 ));
             }
@@ -204,11 +208,11 @@ fn parse_sparse_vectors<'a>(lines: &[&'a str]) -> (Vec<Equation<'a>>, Vec<Equati
                 // 2X - (A + B) = 0
                 // 2X + -1A + -1B = 0
                 let equation = Equation(
-                    vec![
-                        Term(id, Fraction(2, 1)),
-                        Term(id_a, Fraction(-1, 1)),
-                        Term(id_b, Fraction(-1, 1)),
-                    ],
+                    BTreeMap::from([
+                        (id, Term(id, Fraction(2, 1))),
+                        (id_a, Term(id_a, Fraction(-1, 1))),
+                        (id_b, Term(id_b, Fraction(-1, 1))),
+                    ]),
                     Fraction(0, 1),
                 );
                 sparse_x.push(equation.clone());
@@ -221,14 +225,8 @@ fn parse_sparse_vectors<'a>(lines: &[&'a str]) -> (Vec<Equation<'a>>, Vec<Equati
     (sparse_x, sparse_y)
 }
 
-fn reduce_sparse_vec<'a>(sparse: &mut Vec<Equation<'a>>) {
+fn reduce_sparse_vec<'a>(sparse: &mut [Equation<'a>]) {
     let len = sparse.len();
-
-    {
-        for equation in sparse.iter() {
-            println!("{:?}", equation);
-        }
-    }
 
     for i in 0..len {
         if sparse[i].0.is_empty() {
@@ -236,126 +234,53 @@ fn reduce_sparse_vec<'a>(sparse: &mut Vec<Equation<'a>>) {
         }
 
         // First we scale all terms based on our pivot
-        let term = {
+        let pivot_term = {
             let equation = &mut sparse[i];
 
+            let pivot_term = *equation.0.values().next().unwrap();
+
             // coefficient of term_x
-            let c = equation.0[0].1;
-            for term in &mut equation.0 {
+            let c = pivot_term.1;
+            for term in equation.0.values_mut() {
                 term.1 = term.1 / c;
             }
             equation.1 = equation.1 / c;
-
-            equation.0[0]
+            pivot_term
         };
 
         // clone the scaled terms for use in eliminating other rows
-        let terms: BTreeMap<_, _> = sparse[i].0.iter().map(|v| (v.0, v.1)).collect();
+        let terms: BTreeMap<_, _> = sparse[i].0.clone();
         let constant = sparse[i].1;
 
-        println!("Running against {:?} with terms {:?}", term, terms);
+        for (j, equation) in sparse.iter_mut().enumerate().take(len) {
+            if i == j {
+                continue;
+            }
 
-        for j in i + 1..len {
             // we cannot simplify this equation
-            let Some(position) = sparse[j].0.iter().position(|t| t.0 == term.0) else {
+            let Some(&term) = equation.0.get(pivot_term.0) else {
                 continue;
             };
 
-            let equation = &mut sparse[j];
-
             // Calculate the inverse coefficient of our search term in j
-            let c = -equation.0[position].1;
+            let c = -term.1;
 
             equation.1 = equation.1 + c * constant;
 
-            for i_term in equation.0.iter_mut().filter(|t| terms.contains_key(t.0)) {
-                i_term.1 = i_term.1 + (c * terms[i_term.0]);
+            for (_, i_term) in equation.0.iter_mut().filter(|t| terms.contains_key(t.0)) {
+                i_term.1 = i_term.1 + (c * terms[&i_term.0].1);
             }
 
             let missing_terms = terms
                 .iter()
-                .filter(|(t, _)| !equation.0.iter().any(|v| &v.0 == *t))
+                .filter(|&(&t, _)| !equation.0.contains_key(t))
                 .collect_vec();
 
-            for (variable, fraction) in missing_terms {
-                equation.0.push(Term(*variable, c * *fraction));
+            for (variable, Term(_, fraction)) in missing_terms {
+                equation.0.insert(*variable, Term(variable, c * *fraction));
             }
 
-            equation.0 = equation
-                .0
-                .iter()
-                .filter(|term| term.1 != Fraction(0, 1))
-                .copied()
-                .collect();
-
-            println!(
-                "Row {} after substitution of variable {} has terms {:?}",
-                j, term.0, equation.0
-            );
-        }
-    }
-
-    for i in (0..len).rev() {
-        if sparse[i].0.is_empty() {
-            continue;
-        }
-
-        // First we scale all terms based on our pivot
-        let term = {
-            let equation = &mut sparse[i];
-
-            assert!(
-                equation.0.len() > 0,
-                "Equation {:?} no longer has a term",
-                equation
-            );
-
-            // coefficient of term_x
-            let c = equation.0[0].1;
-            for term in &mut equation.0 {
-                term.1 = term.1 / c;
-            }
-            equation.1 = equation.1 / c;
-
-            equation.0[0]
-        };
-
-        // clone the scaled terms for use in eliminating other rows
-        let terms: BTreeMap<_, _> = sparse[i].0.iter().map(|v| (v.0, v.1)).collect();
-        let constant = sparse[i].1;
-
-        for j in 0..i {
-            // we cannot simplify this equation
-            let Some(position) = sparse[j].0.iter().position(|t| t.0 == term.0) else {
-                continue;
-            };
-
-            let equation = &mut sparse[j];
-
-            // Calculate the inverse coefficient of our search term in j
-            let c = -equation.0[position].1;
-
-            equation.1 = equation.1 + c * constant;
-
-            for term in equation.0.iter_mut().filter(|t| terms.contains_key(t.0)) {
-                term.1 = term.1 + (c * terms[term.0]);
-            }
-
-            let missing_terms = terms
-                .iter()
-                .filter(|(t, _)| !equation.0.iter().any(|v| &v.0 == *t))
-                .collect_vec();
-
-            for (variable, fraction) in missing_terms {
-                equation.0.push(Term(*variable, c * *fraction));
-            }
-
-            equation.0 = equation
-                .0
-                .iter()
-                .filter(|term| term.1 != Fraction(0, 1))
-                .copied()
-                .collect();
+            equation.0.retain(|_, term| term.1 != Fraction(0, 1));
         }
     }
 }
@@ -369,20 +294,12 @@ fn solution2(lines: &[&str]) -> (isize, isize) {
 
     let result_x: isize = sparse_x
         .iter()
-        .find_map(|eq| {
-            eq.0.iter()
-                .find(|t| t.0 == "X")
-                .and_then(|_| Some(eq.1.try_into().ok()?))
-        })
+        .find_map(|eq| eq.0.contains_key("X").then_some(eq.1.try_into().ok()?))
         .expect("X x component to be evaluated");
 
     let result_y: isize = sparse_y
         .iter()
-        .find_map(|eq| {
-            eq.0.iter()
-                .find(|t| t.0 == "X")
-                .and_then(|_| Some(eq.1.try_into().ok()?))
-        })
+        .find_map(|eq| eq.0.contains_key("X").then_some(eq.1.try_into().ok()?))
         .expect("X y component to be evaluated");
 
     (result_x, result_y)
@@ -509,7 +426,12 @@ mod test {
 
         let result: BTreeMap<&str, isize> = sparse_x
             .iter()
-            .map(|v| (v.0[0].0, v.1.try_into().expect("Number to be whole")))
+            .map(|v| {
+                (
+                    *v.0.keys().next().unwrap(),
+                    v.1.try_into().expect("Number to be whole"),
+                )
+            })
             .collect();
 
         assert_eq!(result["A"], 6);
